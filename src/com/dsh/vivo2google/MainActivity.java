@@ -58,14 +58,14 @@ public class MainActivity extends Activity {
     private static final int C_TEXT = 0xFFFFFFFF;
     private static final int C_DIM = 0xFFA1A1A6;
     private static final int C_ACCENT = 0xFF8C7FE0;
-    private static final String VERSION = "v5 / 1.04";
+    private static final String VERSION = "v6 / 1.05";
 
     private final List<MediaStoreHelper.Photo> queue = new ArrayList<>();
 
     private ContentResolver resolver;
     private SharedPreferences preferences;
     private String outputDirectory = "vivo2google";
-    private boolean mvimgPrefix = true;
+    private boolean keepOriginalName = true;
     private volatile boolean busy;
     private volatile boolean cancelled;
 
@@ -87,12 +87,12 @@ public class MainActivity extends Activity {
         preferences = getSharedPreferences("vivo2google", MODE_PRIVATE);
         Logger.init(getExternalFilesDir(null));
         outputDirectory = Converter.restoreDirectory(preferences);
-        mvimgPrefix = preferences.getBoolean("mvimg", true);
+        keepOriginalName = preferences.getBoolean("keepOriginal", true);
         setContentView(buildUi());
         render();
         Logger.log("启动 " + VERSION);
-        Logger.log("输出目录 Pictures/" + outputDirectory + "/，MVIMG_ 前缀 "
-                + (mvimgPrefix ? "开" : "关"));
+        Logger.log("输出目录 Pictures/" + outputDirectory + "/，文件名"
+                + (keepOriginalName ? "保留原名" : "加 MVIMG_ 前缀"));
         detectAll();
     }
 
@@ -164,24 +164,27 @@ public class MainActivity extends Activity {
         supportingLine.setPadding(dp(2), dp(6), 0, 0);
         content.addView(supportingLine);
 
-        // Naming is a real preference: some galleries key on the MVIMG_ prefix, others just
-        // show the name, so it must not be baked in.
+        // One choice, framed the way it is actually asked for: keep the camera's name, or
+        // stamp the MVIMG_ prefix. Off is the only case that renames anything.
         LinearLayout prefixRow = new LinearLayout(this);
         prefixRow.setOrientation(LinearLayout.HORIZONTAL);
         prefixRow.setGravity(Gravity.CENTER_VERTICAL);
         prefixRow.setPadding(0, dp(14), 0, 0);
-        TextView prefixLabel = text("文件名加 MVIMG_ 前缀", 14, C_TEXT, false);
+        TextView prefixLabel = text("保留原始文件名", 14, C_TEXT, false);
         prefixRow.addView(prefixLabel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         prefixSwitch = new Switch(this);
-        prefixSwitch.setChecked(mvimgPrefix);
+        prefixSwitch.setChecked(keepOriginalName);
         prefixSwitch.setOnCheckedChangeListener((button, checked) -> {
-            mvimgPrefix = checked;
-            preferences.edit().putBoolean("mvimg", checked).apply();
-            Logger.log("MVIMG_ 前缀 " + (checked ? "打开" : "关闭"));
+            keepOriginalName = checked;
+            preferences.edit().putBoolean("keepOriginal", checked).apply();
+            Logger.log(checked ? "文件名：保留原名" : "文件名：加 MVIMG_ 前缀");
         });
         prefixRow.addView(prefixSwitch);
         content.addView(prefixRow);
+        TextView namingHint = text("开：IMG_xxx.jpg　　关：MVIMG_IMG_xxx.jpg", 11, C_DIM, false);
+        namingHint.setPadding(dp(2), dp(4), 0, 0);
+        content.addView(namingHint);
 
         LinearLayout actionRow = new LinearLayout(this);
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -312,10 +315,10 @@ public class MainActivity extends Activity {
                 .setTitle("怎么用")
                 .setMessage("1. 点「系统相册选取」挑 vivo 实况照片，或「按相册导入」整个相册。\n"
                         + "2. 配对动图会显示「配对视频 xxx.mp4」；嵌入式动图会显示「内含视频 N MB」。\n"
-                        + "3. 文件名前缀可在开关里关掉（默认 MVIMG_）；"
+                        + "3. 「保留原始文件名」默认开，关掉后输出会加 MVIMG_ 前缀；"
                         + "点底部「日志」可查看每次检测/转换的详细原因并复制。\n"
                         + "4. 点「开始转换」，结果写入 Pictures/"
-                        + outputDirectory + "/，文件名带 MVIMG_ 前缀。\n\n"
+                        + outputDirectory + "/。\n\n"
                         + "说明：转换不重新编码，画面与视频保持原始字节；已经转过的照片会追加 _1 等后缀，不会覆盖。")
                 .setPositiveButton("好", null)
                 .show();
@@ -529,7 +532,7 @@ public class MainActivity extends Activity {
                 });
                 try {
                     Logger.log("转换 " + photo.name);
-                    Converter.convert(resolver, photo, outputDirectory, mvimgPrefix);
+                    Converter.convert(resolver, photo, outputDirectory, !keepOriginalName);
                     photo.done = true;
                     photo.status = "已转换 → " + photo.outputName;
                     Logger.log("完成 " + photo.name + " → " + photo.outputName);
@@ -559,7 +562,7 @@ public class MainActivity extends Activity {
                         .setMessage("成功 " + succeeded + " / " + total
                                 + (failedCount > 0 ? "\n失败 " + failedCount + " 张（见列表状态）" : "")
                                 + "\n输出目录：Pictures/" + outputDirectory + "/"
-                                + "\n文件名前缀：MVIMG_ " + (mvimgPrefix ? "开" : "关"))
+                                + "\n文件名：" + (keepOriginalName ? "保留原名" : "加 MVIMG_ 前缀"))
                         .setPositiveButton("好", null)
                         .show();
             });
