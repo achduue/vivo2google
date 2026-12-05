@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
     private static final int REQ_PERMISSIONS = 1;
     private static final int REQ_PICK_IMAGES = 2;
     private static final int REQ_OPEN_DOCUMENT = 3;
+    private static final int REQ_DELETE_ORIGINALS = 4;
 
     private static final int C_BG = 0xFF131315;
     private static final int C_CARD = 0xFF202024;
@@ -64,7 +65,7 @@ public class MainActivity extends Activity {
     private static final int C_OK = 0xFF7BD88F;
     private static final int C_FAIL = 0xFFFF7B7B;
 
-    private static final String VERSION = "v8 / 1.07";
+    private static final String VERSION = "v9 / 1.08";
 
     private final List<MediaStoreHelper.Photo> queue = new ArrayList<>();
 
@@ -72,6 +73,8 @@ public class MainActivity extends Activity {
     private SharedPreferences preferences;
     private String outputDirectory = "vivo2google";
     private boolean keepOriginalName = true;
+    private boolean deleteOriginals = false;
+    private final List<MediaStoreHelper.Photo> pendingDelete = new ArrayList<>();
     private volatile boolean busy;
     private volatile boolean cancelled;
 
@@ -86,6 +89,7 @@ public class MainActivity extends Activity {
     private TextView convertButton;
     private TextView clearButton;
     private Switch namingSwitch;
+    private Switch deleteSwitch;
     private Runnable pendingPermissionAction;
 
     @Override
@@ -96,11 +100,13 @@ public class MainActivity extends Activity {
         Logger.init(getExternalFilesDir(null));
         outputDirectory = Converter.restoreDirectory(preferences);
         keepOriginalName = preferences.getBoolean("keepOriginal", true);
+        deleteOriginals = preferences.getBoolean("deleteOriginal", false);
         setContentView(buildUi());
         render();
         Logger.log("启动 " + VERSION);
         Logger.log("输出目录 Pictures/" + outputDirectory + "/，文件名"
-                + (keepOriginalName ? "保留原名" : "加 MVIMG_ 前缀"));
+                + (keepOriginalName ? "保留原名" : "加 MVIMG_ 前缀")
+                + "，转换后删除原图 " + (deleteOriginals ? "开" : "关"));
     }
 
     // ------------------------------------------------------------------ UI
@@ -292,6 +298,37 @@ public class MainActivity extends Activity {
         });
         namingRow.addView(namingSwitch);
         card.addView(namingRow);
+
+        View divider2 = new View(this);
+        divider2.setBackgroundColor(C_LINE);
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        dividerParams.topMargin = dp(10);
+        card.addView(divider2, dividerParams);
+
+        LinearLayout deleteRow = new LinearLayout(this);
+        deleteRow.setOrientation(LinearLayout.HORIZONTAL);
+        deleteRow.setGravity(Gravity.CENTER_VERTICAL);
+        deleteRow.setPadding(0, dp(10), 0, 0);
+        LinearLayout deleteText = new LinearLayout(this);
+        deleteText.setOrientation(LinearLayout.VERTICAL);
+        deleteText.addView(text("转换后删除原图", 14, C_TEXT, false));
+        TextView deleteHint = text("连同同名 mp4 一起，删除前系统会再确认", 10, C_DIM, false);
+        deleteHint.setPadding(0, dp(2), 0, 0);
+        deleteText.addView(deleteHint);
+        deleteRow.addView(deleteText, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        deleteSwitch = new Switch(this);
+        deleteSwitch.setChecked(deleteOriginals);
+        deleteSwitch.setScaleX(0.82f);
+        deleteSwitch.setScaleY(0.82f);
+        deleteSwitch.setOnCheckedChangeListener((button, checked) -> {
+            deleteOriginals = checked;
+            preferences.edit().putBoolean("deleteOriginal", checked).apply();
+            Logger.log("转换后删除原图 " + (checked ? "打开" : "关闭"));
+        });
+        deleteRow.addView(deleteSwitch);
+        card.addView(deleteRow);
         return card;
     }
 
@@ -531,6 +568,21 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_DELETE_ORIGINALS) {
+            if (resultCode == RESULT_OK) {
+                for (MediaStoreHelper.Photo photo : pendingDelete) {
+                    photo.status = "已转换 · 原图已删除";
+                }
+                Logger.log("已删除原图 " + pendingDelete.size() + " 组");
+                toast("原图已删除");
+            } else {
+                Logger.log("用户取消删除原图");
+            }
+            pendingDelete.clear();
+            render();
+            updateButtons();
+            return;
+        }
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode != REQ_PICK_IMAGES && requestCode != REQ_OPEN_DOCUMENT) return;
 
@@ -628,6 +680,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             int ok = 0;
             int failed = 0;
+            final List<MediaStoreHelper.Photo> converted = new ArrayList<>();
             for (int index = 0; index < total; index++) {
                 if (cancelled) break;
                 MediaStoreHelper.Photo photo = work.get(index);
@@ -644,6 +697,7 @@ public class MainActivity extends Activity {
                     photo.done = true;
                     photo.status = "已转换 → " + photo.outputName;
                     Logger.log("完成 " + photo.name + " → " + photo.outputName);
+                    converted.add(photo);
                     ok++;
                 } catch (IOException | RuntimeException error) {
                     photo.error = error.getMessage() == null ? "转换失败" : error.getMessage();
@@ -660,6 +714,7 @@ public class MainActivity extends Activity {
             final int succeeded = ok;
             final int failedCount = failed;
             final boolean stopped = cancelled;
+            final List<MediaStoreHelper.Photo> convertedCopy = new ArrayList<>(converted);
             runOnUiThread(() -> {
                 busy = false;
                 progressBox.setVisibility(View.GONE);
@@ -670,10 +725,53 @@ public class MainActivity extends Activity {
                                 + (failedCount > 0 ? "\n失败 " + failedCount + " 张（见列表状态）" : "")
                                 + "\n输出目录：Pictures/" + outputDirectory + "/"
                                 + "\n文件名：" + (keepOriginalName ? "保留原名" : "加 MVIMG_ 前缀"))
-                        .setPositiveButton("好", null)
+                        .setPositiveButton("好", (dialog, which) -> {
+                            if (deleteOriginals && !stopped && !convertedCopy.isEmpty()) {
+                                requestDeleteOriginals(convertedCopy);
+                            }
+                        })
                         .show();
             });
         }).start();
+    }
+
+    /**
+     * Asks the system to delete the sources that were just converted.
+     *
+     * The app never holds write access to the camera roll, so this goes through
+     * MediaStore.createDeleteRequest: one system dialog listing everything. Paired photos
+     * contribute both halves — deleting only the JPEG would leave an orphan MP4 that the
+     * gallery still shows as a live photo with a missing frame.
+     */
+    private void requestDeleteOriginals(List<MediaStoreHelper.Photo> photos) {
+        List<Uri> uris = new ArrayList<>();
+        int skipped = 0;
+        for (MediaStoreHelper.Photo photo : photos) {
+            if (photo.mediaUri != null) {
+                uris.add(photo.mediaUri);
+            } else {
+                skipped++;
+            }
+            if (photo.videoUri != null) uris.add(photo.videoUri);
+        }
+        if (uris.isEmpty()) {
+            Logger.log("删除原图：无法定位媒体库条目，已跳过 " + skipped + " 张");
+            toast("原图不在媒体库中，未删除");
+            return;
+        }
+        try {
+            android.app.PendingIntent request =
+                    MediaStore.createDeleteRequest(resolver, uris);
+            pendingDelete.clear();
+            pendingDelete.addAll(photos);
+            startIntentSenderForResult(request.getIntentSender(),
+                    REQ_DELETE_ORIGINALS, null, 0, 0, 0);
+            Logger.log("请求删除原图 " + photos.size() + " 组，共 " + uris.size()
+                    + " 个文件" + (skipped > 0 ? "（跳过 " + skipped + " 个无媒体库条目的）" : ""));
+        } catch (Exception error) {
+            Logger.log("删除原图失败：" + error);
+            toast("删除原图失败：" + (error.getMessage() == null ? "系统拒绝" : error.getMessage()));
+        }
     }
 
     // ------------------------------------------------------------------ list

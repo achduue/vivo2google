@@ -38,6 +38,8 @@ final class MediaStoreHelper {
         String stem;
         String livePhotoId;
         long dateTaken;
+        /** The real MediaStore image URI, when it can be recovered from a picker URI. */
+        Uri mediaUri;
 
         /** Filled by detection: sibling MP4, or the offset of the video inside the JPEG. */
         String videoName;
@@ -145,6 +147,7 @@ final class MediaStoreHelper {
                 Photo photo = new Photo(ContentUris.withAppendedId(IMAGES, id), name, size);
                 photo.folder = path == null ? "" : path;
                 photo.dateTaken = dateIndex >= 0 ? cursor.getLong(dateIndex) : 0;
+                photo.mediaUri = ContentUris.withAppendedId(IMAGES, id);
                 photos.add(photo);
             }
         } catch (RuntimeException ignored) {
@@ -188,11 +191,19 @@ final class MediaStoreHelper {
                     real != null ? real[0] : name,
                     size);
             photo.folder = real != null ? real[1] : folder;
-            if (real != null && real.length > 2) {
+            if (real != null && real.length > 3) {
                 try {
                     photo.dateTaken = Long.parseLong(real[2]);
                 } catch (NumberFormatException ignored) {
                 }
+                try {
+                    photo.mediaUri = ContentUris.withAppendedId(
+                            IMAGES, Long.parseLong(real[3]));
+                } catch (NumberFormatException ignored) {
+                }
+            } else if ("media".equals(uri.getAuthority())
+                    && uri.getPath() != null && uri.getPath().contains("/images/")) {
+                photo.mediaUri = uri;
             }
             photos.add(photo);
         }
@@ -239,6 +250,7 @@ final class MediaStoreHelper {
                         MediaStore.Images.Media.DISPLAY_NAME,
                         MediaStore.Images.Media.RELATIVE_PATH,
                         MediaStore.Images.Media.DATE_TAKEN,
+                        MediaStore.Images.Media._ID,
                 },
                 MediaStore.Images.Media._ID + " = ?",
                 new String[]{Long.toString(id)}, null)) {
@@ -247,7 +259,7 @@ final class MediaStoreHelper {
             if (name == null || name.equals(pickerName)) return null;
             String path = cursor.getString(1);
             return new String[]{name, path == null ? "" : path,
-                    Long.toString(cursor.getLong(2))};
+                    Long.toString(cursor.getLong(2)), Long.toString(cursor.getLong(3))};
         } catch (RuntimeException error) {
             return null;
         }
@@ -259,6 +271,7 @@ final class MediaStoreHelper {
                         MediaStore.Images.Media.DISPLAY_NAME,
                         MediaStore.Images.Media.RELATIVE_PATH,
                         MediaStore.Images.Media.DATE_TAKEN,
+                        MediaStore.Images.Media._ID,
                 },
                 MediaStore.Images.Media.SIZE + " = ?",
                 new String[]{Long.toString(size)},
@@ -269,7 +282,8 @@ final class MediaStoreHelper {
                 if (name == null || name.equals(pickerName)) continue;
                 String path = cursor.getString(1);
                 return new String[]{name, path == null ? "" : path,
-                        Long.toString(cursor.getLong(2))};
+                        Long.toString(cursor.getLong(2)),
+                        Long.toString(cursor.getLong(3))};
             }
             return null;
         } catch (RuntimeException error) {
