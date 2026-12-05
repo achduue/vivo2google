@@ -311,6 +311,8 @@ final class MediaStoreHelper {
                 photo.videoSize = chosen.size;
                 photo.status = "配对视频 " + chosen.name;
                 photo.ready = true;
+                Logger.log("检测 " + photo.name + " → 配对视频 " + chosen.name
+                        + " (" + (chosen.size / 1024) + "KB)");
                 return;
             }
 
@@ -319,17 +321,24 @@ final class MediaStoreHelper {
                 photo.embeddedOffset = embedded;
                 photo.status = "内含视频 " + ((still.size() - embedded) / 1024 / 1024) + " MB";
                 photo.ready = true;
+                Logger.log("检测 " + photo.name + " → 内含视频 "
+                        + ((still.size() - embedded) / 1024) + "KB");
                 return;
             }
             photo.status = "未找到配对视频（不是 vivo 实况照片？）";
             photo.ready = false;
+            Logger.log("检测 " + photo.name + " → 未找到配对视频"
+                    + "（id=" + photo.livePhotoId + "，date=" + photo.dateTaken
+                    + "，folder=" + photo.folder + "）");
         } catch (SecurityException denied) {
             photo.status = "缺少视频读取权限：请在系统设置里允许访问所有照片和视频";
             photo.ready = false;
+            Logger.log("检测 " + photo.name + " → 视频权限缺失");
         } catch (IOException | RuntimeException error) {
             photo.error = error.getMessage();
             photo.status = "读取失败：" + (error.getMessage() == null ? "未知错误" : error.getMessage());
             photo.ready = false;
+            Logger.log("检测 " + photo.name + " → 读取失败：" + photo.error);
         } finally {
             if (still != null) still.close();
         }

@@ -22,6 +22,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.Switch;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -57,12 +58,14 @@ public class MainActivity extends Activity {
     private static final int C_TEXT = 0xFFFFFFFF;
     private static final int C_DIM = 0xFFA1A1A6;
     private static final int C_ACCENT = 0xFF8C7FE0;
+    private static final String VERSION = "v5 / 1.04";
 
     private final List<MediaStoreHelper.Photo> queue = new ArrayList<>();
 
     private ContentResolver resolver;
     private SharedPreferences preferences;
     private String outputDirectory = "vivo2google";
+    private boolean mvimgPrefix = true;
     private volatile boolean busy;
     private volatile boolean cancelled;
 
@@ -75,15 +78,22 @@ public class MainActivity extends Activity {
     private TextView convertButton;
     private TextView clearButton;
     private Runnable pendingPermissionAction;
+    private Switch prefixSwitch;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         resolver = getContentResolver();
         preferences = getSharedPreferences("vivo2google", MODE_PRIVATE);
+        Logger.init(getExternalFilesDir(null));
         outputDirectory = Converter.restoreDirectory(preferences);
+        mvimgPrefix = preferences.getBoolean("mvimg", true);
         setContentView(buildUi());
         render();
+        Logger.log("启动 " + VERSION);
+        Logger.log("输出目录 Pictures/" + outputDirectory + "/，MVIMG_ 前缀 "
+                + (mvimgPrefix ? "开" : "关"));
+        detectAll();
     }
 
     // ------------------------------------------------------------------ UI construction
@@ -150,9 +160,28 @@ public class MainActivity extends Activity {
         content.addView(directoryField, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView supporting = text("保存到 Pictures/" + outputDirectory + "/", 12, C_DIM, false);
-        supporting.setPadding(dp(2), dp(6), 0, 0);
-        content.addView(supporting);
+        supportingLine = text("保存到 Pictures/" + outputDirectory + "/", 12, C_DIM, false);
+        supportingLine.setPadding(dp(2), dp(6), 0, 0);
+        content.addView(supportingLine);
+
+        // Naming is a real preference: some galleries key on the MVIMG_ prefix, others just
+        // show the name, so it must not be baked in.
+        LinearLayout prefixRow = new LinearLayout(this);
+        prefixRow.setOrientation(LinearLayout.HORIZONTAL);
+        prefixRow.setGravity(Gravity.CENTER_VERTICAL);
+        prefixRow.setPadding(0, dp(14), 0, 0);
+        TextView prefixLabel = text("文件名加 MVIMG_ 前缀", 14, C_TEXT, false);
+        prefixRow.addView(prefixLabel, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        prefixSwitch = new Switch(this);
+        prefixSwitch.setChecked(mvimgPrefix);
+        prefixSwitch.setOnCheckedChangeListener((button, checked) -> {
+            mvimgPrefix = checked;
+            preferences.edit().putBoolean("mvimg", checked).apply();
+            Logger.log("MVIMG_ 前缀 " + (checked ? "打开" : "关闭"));
+        });
+        prefixRow.addView(prefixSwitch);
+        content.addView(prefixRow);
 
         LinearLayout actionRow = new LinearLayout(this);
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -229,9 +258,11 @@ public class MainActivity extends Activity {
         item.addView(label);
         bar.addView(item, new LinearLayout.LayoutParams(dp(120), dp(52)));
 
-        TextView build = text("v2", 10, 0xFF5A5A5F, false);
-        build.setGravity(Gravity.CENTER);
-        bar.addView(build, new LinearLayout.LayoutParams(dp(28), dp(52)));
+        TextView logButton = text("日志", 12, C_DIM, false);
+        logButton.setGravity(Gravity.CENTER);
+        logButton.setPadding(dp(24), 0, dp(24), 0);
+        logButton.setOnClickListener(v -> showLog());
+        bar.addView(logButton, new LinearLayout.LayoutParams(dp(110), dp(52)));
 
         TextView help = text("说明", 12, C_DIM, false);
         help.setGravity(Gravity.CENTER);
@@ -241,12 +272,49 @@ public class MainActivity extends Activity {
         return bar;
     }
 
+    /** Log viewer: selectable, copyable, and the place the build version is shown. */
+    private void showLog() {
+        String body = Logger.text();
+        if (body.isEmpty()) body = "（还没有日志）";
+        String path = Logger.filePath();
+        String text = (path.isEmpty() ? "" : "日志文件：" + path + "\n\n") + body;
+        android.widget.TextView view = text(text, 11, C_TEXT, false);
+        view.setTypeface(Typeface.MONOSPACE);
+        view.setTextIsSelectable(true);
+        view.setLineSpacing(dp(2), 1f);
+        view.setPadding(dp(16), dp(12), dp(16), dp(12));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(view);
+
+        new AlertDialog.Builder(this)
+                .setTitle("运行日志 · " + VERSION)
+                .setView(scroll)
+                .setPositiveButton("复制", (dialog, which) -> {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager)
+                                    getSystemService(CLIPBOARD_SERVICE);
+                    String dump = (Logger.filePath().isEmpty() ? ""
+                            : "日志文件：" + Logger.filePath() + "\n\n") + Logger.text();
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                            "vivo2google log", dump));
+                    toast("日志已复制");
+                })
+                .setNeutralButton("清空", (dialog, which) -> {
+                    Logger.clear();
+                    toast("日志已清空");
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
     private void showHelp() {
         new AlertDialog.Builder(this)
                 .setTitle("怎么用")
                 .setMessage("1. 点「系统相册选取」挑 vivo 实况照片，或「按相册导入」整个相册。\n"
                         + "2. 配对动图会显示「配对视频 xxx.mp4」；嵌入式动图会显示「内含视频 N MB」。\n"
-                        + "3. 点「开始转换」，结果写入 Pictures/"
+                        + "3. 文件名前缀可在开关里关掉（默认 MVIMG_）；"
+                        + "点底部「日志」可查看每次检测/转换的详细原因并复制。\n"
+                        + "4. 点「开始转换」，结果写入 Pictures/"
                         + outputDirectory + "/，文件名带 MVIMG_ 前缀。\n\n"
                         + "说明：转换不重新编码，画面与视频保持原始字节；已经转过的照片会追加 _1 等后缀，不会覆盖。")
                 .setPositiveButton("好", null)
@@ -282,8 +350,10 @@ public class MainActivity extends Activity {
         if (requestCode != REQ_PERMISSIONS) return;
         Runnable action = pendingPermissionAction;
         pendingPermissionAction = null;
-        if (checkSelfPermission(PERM_IMAGES) != PackageManager.PERMISSION_GRANTED
-                && checkSelfPermission(PERM_SELECTED) != PackageManager.PERMISSION_GRANTED) {
+        boolean images = checkSelfPermission(PERM_IMAGES) == PackageManager.PERMISSION_GRANTED;
+        boolean video = checkSelfPermission(PERM_VIDEO) == PackageManager.PERMISSION_GRANTED;
+        Logger.log("权限：照片=" + (images ? "全部" : "部分/无") + "，视频=" + (video ? "有" : "无"));
+        if (!images && checkSelfPermission(PERM_SELECTED) != PackageManager.PERMISSION_GRANTED) {
             toast("需要照片访问权限才能读取所选照片；若只选了「部分照片」，请到系统设置里改为允许全部");
             return;
         }
@@ -458,13 +528,16 @@ public class MainActivity extends Activity {
                     progressText.setText("正在转换 " + position + " / " + total + " · " + photo.name);
                 });
                 try {
-                    Converter.convert(resolver, photo, outputDirectory);
+                    Logger.log("转换 " + photo.name);
+                    Converter.convert(resolver, photo, outputDirectory, mvimgPrefix);
                     photo.done = true;
                     photo.status = "已转换 → " + photo.outputName;
+                    Logger.log("完成 " + photo.name + " → " + photo.outputName);
                     ok++;
                 } catch (IOException | RuntimeException error) {
                     photo.error = error.getMessage() == null ? "转换失败" : error.getMessage();
                     photo.status = "失败：" + photo.error;
+                    Logger.log("失败 " + photo.name + "：" + photo.error);
                     failed++;
                 }
                 final int done = ok + failed;
@@ -485,7 +558,8 @@ public class MainActivity extends Activity {
                         .setTitle(title)
                         .setMessage("成功 " + succeeded + " / " + total
                                 + (failedCount > 0 ? "\n失败 " + failedCount + " 张（见列表状态）" : "")
-                                + "\n输出目录：Pictures/" + outputDirectory + "/")
+                                + "\n输出目录：Pictures/" + outputDirectory + "/"
+                                + "\n文件名前缀：MVIMG_ " + (mvimgPrefix ? "开" : "关"))
                         .setPositiveButton("好", null)
                         .show();
             });

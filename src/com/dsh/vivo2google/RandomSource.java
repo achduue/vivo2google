@@ -40,14 +40,17 @@ final class RandomSource implements ByteSource, Closeable {
             android.os.ParcelFileDescriptor descriptor = resolver.openFileDescriptor(uri, "r");
             if (descriptor != null) {
                 long stat = descriptor.getStatSize();
+                // AutoCloseInputStream takes ownership of the descriptor. Wrapping the raw
+                // FileDescriptor instead leaves the ParcelFileDescriptor unreferenced, and
+                // its finalizer closes the fd behind the stream's back — which surfaces as
+                // "Bad file descriptor" part-way through a conversion, once the GC runs.
                 FileInputStream input =
-                        new FileInputStream(descriptor.getFileDescriptor());
+                        new android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor);
                 FileChannel ch = input.getChannel();
                 if (stat > 0 && ch != null) {
                     return new RandomSource(input, ch, null, stat);
                 }
                 input.close();
-                descriptor.close();
             }
         } catch (IOException | RuntimeException ignored) {
             // fall through to the buffered path

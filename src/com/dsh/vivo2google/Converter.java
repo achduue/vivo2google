@@ -21,8 +21,8 @@ final class Converter {
      * exposes, which is why this used to need a desktop script.
      */
     static void convert(ContentResolver resolver, MediaStoreHelper.Photo photo,
-                        String subdirectory) throws IOException {
-        String displayName = "MVIMG_" + photo.stem + ".jpg";
+                        String subdirectory, boolean mvimgPrefix) throws IOException {
+        String displayName = (mvimgPrefix ? "MVIMG_" : "") + photo.stem + ".jpg";
         ContentResolver contentResolver = resolver;
         if (photo.videoUri != null) {
             try (RandomSource still = RandomSource.open(contentResolver, photo.uri);
