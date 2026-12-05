@@ -367,6 +367,29 @@ public class MainActivity extends Activity {
         credit.setPadding(0, dp(10), 0, 0);
         column.addView(credit);
 
+        // Quiet footer: the code is here for anyone who wants it, not as a pitch.
+        int donateId = getResources().getIdentifier("donate", "drawable", getPackageName());
+        if (donateId != 0) {
+            View divider = new View(this);
+            divider.setBackgroundColor(C_LINE);
+            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+            dividerParams.topMargin = dp(18);
+            column.addView(divider, dividerParams);
+            ImageView donate = new ImageView(this);
+            donate.setImageResource(donateId);
+            donate.setAdjustViewBounds(true);
+            donate.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(190));
+            params.topMargin = dp(12);
+            column.addView(donate, params);
+            TextView caption = text("微信赞赏码", 9, C_DIM, false);
+            caption.setGravity(Gravity.CENTER);
+            caption.setPadding(0, dp(4), 0, dp(10));
+            column.addView(caption);
+        }
+
         ScrollView scroll = new ScrollView(this);
         scroll.addView(column);
         new AlertDialog.Builder(this)
