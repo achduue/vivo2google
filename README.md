@@ -1,5 +1,7 @@
 # vivo 转谷歌动图（Android GUI）
 
+> 单文件 Google Motion Photo · by 酷安
+
 把 vivo / iQOO 的「实况照片」转成 **单文件 Google 动态照片（Motion Photo）**，可以在
 Google 相册里正常播放。界面仿照 [MotionSwap](https://github.com/Shiniese/MotionSwap)
 的深色单页布局，但功能只保留 vivo → Google 这一个方向。
@@ -33,6 +35,7 @@ XMP 声明 `Primary(Padding=24)` + `MotionPhoto(Length=视频+尾块)`，`Motion
 2. 「系统相册选取」挑照片，或「按相册导入」整本相册。首次会申请照片 + 视频读取权限，
    请选「允许访问所有照片和视频」——只给部分访问时枚举不到同名 mp4。
 3. 列表会显示每一张的判定结果：`配对视频 xxx.mp4` / `内含视频 N MB` / `未找到配对视频`。
+   底部「日志」看每次检测/转换的原因，「说明」里有作者信息。
 4. 「保留原始文件名」开关（默认开）：开 → `IMG_xxx.jpg`；关 → `MVIMG_IMG_xxx.jpg`。
    同名自动加 `_1`、`_2`，不会覆盖。
 5. 点「开始转换」。结果写到 `Pictures/<输出目录>/`。
