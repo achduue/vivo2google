@@ -229,6 +229,10 @@ public class MainActivity extends Activity {
         item.addView(label);
         bar.addView(item, new LinearLayout.LayoutParams(dp(120), dp(52)));
 
+        TextView build = text("v2", 10, 0xFF5A5A5F, false);
+        build.setGravity(Gravity.CENTER);
+        bar.addView(build, new LinearLayout.LayoutParams(dp(28), dp(52)));
+
         TextView help = text("说明", 12, C_DIM, false);
         help.setGravity(Gravity.CENTER);
         help.setPadding(dp(24), 0, dp(24), 0);

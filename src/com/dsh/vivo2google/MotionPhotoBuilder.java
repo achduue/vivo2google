@@ -56,8 +56,16 @@ final class MotionPhotoBuilder {
             "cameralbum", "vivo{", "vivoMediaExtInfo",
     };
 
+    /**
+     * The pair id vivo stamps into both halves.
+     *
+     * NOT hex: current cameras write ids like `-1785914718VXgCAq7g000000000` — a sign, a
+     * decimal, then a base64-ish tail. An `[0-9a-f]+` pattern silently fails on those and
+     * takes the id-based pairing along with it, so the value is captured verbatim up to the
+     * closing quote.
+     */
     private static final Pattern LIVEPHOTO_ID =
-            Pattern.compile("\"com\\.android\\.camera\\.livephoto\"\\s*:\\s*\"([0-9a-f]+)\"");
+            Pattern.compile("\"com\\.android\\.camera\\.livephoto\"\\s*:\\s*\"([^\"]+)\"");
 
     private MotionPhotoBuilder() {
     }

@@ -37,6 +37,7 @@ final class MediaStoreHelper {
         String folder = "";
         String stem;
         String livePhotoId;
+        long dateTaken;
 
         /** Filled by detection: sibling MP4, or the offset of the video inside the JPEG. */
         String videoName;
@@ -125,6 +126,7 @@ final class MediaStoreHelper {
                 MediaStore.Images.Media.DISPLAY_NAME,
                 MediaStore.Images.Media.SIZE,
                 MediaStore.Images.Media.RELATIVE_PATH,
+                MediaStore.Images.Media.DATE_TAKEN,
         };
         try (Cursor cursor = resolver.query(IMAGES, projection, selection, args,
                 MediaStore.Images.Media._ID + " DESC")) {
@@ -133,6 +135,7 @@ final class MediaStoreHelper {
             int nameIndex = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME);
             int sizeIndex = cursor.getColumnIndex(MediaStore.Images.Media.SIZE);
             int pathIndex = cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH);
+            int dateIndex = cursor.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN);
             while (cursor.moveToNext()) {
                 String name = nameIndex >= 0 ? cursor.getString(nameIndex) : null;
                 if (name == null) continue;
@@ -141,6 +144,7 @@ final class MediaStoreHelper {
                 String path = pathIndex >= 0 ? cursor.getString(pathIndex) : "";
                 Photo photo = new Photo(ContentUris.withAppendedId(IMAGES, id), name, size);
                 photo.folder = path == null ? "" : path;
+                photo.dateTaken = dateIndex >= 0 ? cursor.getLong(dateIndex) : 0;
                 photos.add(photo);
             }
         } catch (RuntimeException ignored) {
@@ -178,30 +182,99 @@ final class MediaStoreHelper {
             } catch (RuntimeException ignored) {
             }
             if (name == null) continue;
-            Photo photo = new Photo(uri, name, size);
-
-            // The picker row very often has no folder; the collection row for the same
-            // display name does, and that is what the sibling lookup needs.
-            try (Cursor cursor = resolver.query(IMAGES,
-                    new String[]{
-                            MediaStore.Images.Media._ID,
-                            MediaStore.Images.Media.RELATIVE_PATH,
-                    },
-                    MediaStore.Images.Media.DISPLAY_NAME + " = ?",
-                    new String[]{name},
-                    MediaStore.Images.Media._ID + " DESC")) {
-                if (cursor != null && cursor.moveToFirst()) {
-                    int pathIndex =
-                            cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH);
-                    String recovered = pathIndex >= 0 ? cursor.getString(pathIndex) : null;
-                    if (recovered != null && !recovered.isEmpty()) folder = recovered;
+            String[] real = recoverRealRow(resolver, uri, name, size);
+            Photo photo = new Photo(
+                    uri,
+                    real != null ? real[0] : name,
+                    size);
+            photo.folder = real != null ? real[1] : folder;
+            if (real != null && real.length > 2) {
+                try {
+                    photo.dateTaken = Long.parseLong(real[2]);
+                } catch (NumberFormatException ignored) {
                 }
-            } catch (RuntimeException ignored) {
             }
-            if (photo.folder.isEmpty()) photo.folder = folder;
             photos.add(photo);
         }
         return photos;
+    }
+
+    /**
+     * Recovers the file name and folder a picker URI hides.
+     *
+     * Android 14+ photo picker rows — and vivo's build of it — report a synthetic display
+     * name (`1000033372.jpg`) and no reliable folder. Both matter downstream: the name is
+     * what the sibling MP4 is matched on, and the folder disambiguates same-named clips.
+     * Two evidence sources are tried, most specific first: the picker id mapped back onto
+     * the images collection, then a size fingerprint (a photo of a given byte size is
+     * effectively unique within one camera roll).
+     */
+    private static String[] recoverRealRow(ContentResolver resolver, Uri uri,
+                                           String pickerName, long size) {
+        long id = -1;
+        try {
+            id = android.content.ContentUris.parseId(uri);
+        } catch (RuntimeException ignored) {
+        }
+        if (id > 0) {
+            // The picker often stores ids offset by 1_000_000_000 over the MediaStore id;
+            // try the raw id first, then the plausible offsets.
+            long[] guesses = {id, id - 1_000_000_000L, id % 1_000_000_000L};
+            for (long guess : guesses) {
+                if (guess <= 0) continue;
+                String[] row = rowById(resolver, guess, pickerName);
+                if (row != null) return row;
+            }
+        }
+        if (size > 0) {
+            String[] row = rowBySize(resolver, size, pickerName);
+            if (row != null) return row;
+        }
+        return null;
+    }
+
+    private static String[] rowById(ContentResolver resolver, long id, String pickerName) {
+        try (Cursor cursor = resolver.query(IMAGES,
+                new String[]{
+                        MediaStore.Images.Media.DISPLAY_NAME,
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        MediaStore.Images.Media.DATE_TAKEN,
+                },
+                MediaStore.Images.Media._ID + " = ?",
+                new String[]{Long.toString(id)}, null)) {
+            if (cursor == null || !cursor.moveToFirst()) return null;
+            String name = cursor.getString(0);
+            if (name == null || name.equals(pickerName)) return null;
+            String path = cursor.getString(1);
+            return new String[]{name, path == null ? "" : path,
+                    Long.toString(cursor.getLong(2))};
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    private static String[] rowBySize(ContentResolver resolver, long size, String pickerName) {
+        try (Cursor cursor = resolver.query(IMAGES,
+                new String[]{
+                        MediaStore.Images.Media.DISPLAY_NAME,
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        MediaStore.Images.Media.DATE_TAKEN,
+                },
+                MediaStore.Images.Media.SIZE + " = ?",
+                new String[]{Long.toString(size)},
+                MediaStore.Images.Media._ID + " DESC")) {
+            if (cursor == null) return null;
+            while (cursor.moveToNext()) {
+                String name = cursor.getString(0);
+                if (name == null || name.equals(pickerName)) continue;
+                String path = cursor.getString(1);
+                return new String[]{name, path == null ? "" : path,
+                        Long.toString(cursor.getLong(2))};
+            }
+            return null;
+        } catch (RuntimeException error) {
+            return null;
+        }
     }
 
     /**
@@ -222,8 +295,16 @@ final class MediaStoreHelper {
             if (photo.size <= 0) photo.size = still.size();
             photo.livePhotoId = MotionPhotoBuilder.livePhotoId(still);
 
-            List<Candidate> candidates = queryVideos(resolver, photo.stem);
-            Candidate chosen = chooseCandidate(resolver, photo, candidates);
+            Candidate chosen = chooseCandidate(resolver, photo,
+                    queryVideos(resolver, photo.stem));
+            if (chosen == null) {
+                // The pairing camera names both halves the same, but a renamed or edited
+                // copy breaks that link. vivo still writes the two files in the same
+                // second and stamps the same id into both, so a capture-time window is a
+                // fallback that does not depend on the file name at all.
+                chosen = chooseCandidate(resolver, photo,
+                        queryVideosNear(resolver, photo.dateTaken));
+            }
             if (chosen != null) {
                 photo.videoName = chosen.name;
                 photo.videoUri = chosen.uri;
@@ -241,6 +322,9 @@ final class MediaStoreHelper {
                 return;
             }
             photo.status = "未找到配对视频（不是 vivo 实况照片？）";
+            photo.ready = false;
+        } catch (SecurityException denied) {
+            photo.status = "缺少视频读取权限：请在系统设置里允许访问所有照片和视频";
             photo.ready = false;
         } catch (IOException | RuntimeException error) {
             photo.error = error.getMessage();
@@ -300,7 +384,44 @@ final class MediaStoreHelper {
                         ContentUris.withAppendedId(VIDEOS, id), name, size,
                         path == null ? "" : path));
             }
-        } catch (RuntimeException ignored) {
+        }
+        return candidates;
+    }
+
+    /**
+     * Videos captured within a few seconds of the still — vivo's pairing without the name.
+     *
+     * The pair is written in one shot, so the two capture times are equal to the second;
+     * the window is generous enough for clock rounding and tight enough that a burst of
+     * close-together takes does not all match.
+     */
+    private static List<Candidate> queryVideosNear(ContentResolver resolver, long dateTaken) {
+        List<Candidate> candidates = new ArrayList<>();
+        if (dateTaken <= 0) return candidates;
+        String[] projection = {
+                MediaStore.Video.Media.DISPLAY_NAME,
+                MediaStore.Video.Media.SIZE,
+                MediaStore.Video.Media.RELATIVE_PATH,
+                MediaStore.Video.Media._ID,
+        };
+        String selection = MediaStore.Video.Media.DATE_TAKEN + " BETWEEN ? AND ?";
+        String[] args = {Long.toString(dateTaken - 5000), Long.toString(dateTaken + 5000)};
+        try (Cursor cursor = resolver.query(VIDEOS, projection, selection, args,
+                MediaStore.Video.Media._ID + " DESC")) {
+            if (cursor == null) return candidates;
+            while (cursor.moveToNext()) {
+                String name = cursor.getString(0);
+                if (name == null) continue;
+                String lower = name.toLowerCase(Locale.ROOT);
+                if (!lower.endsWith(".mp4") && !lower.endsWith(".mov")
+                        && !lower.endsWith(".m4v")) {
+                    continue;
+                }
+                String path = cursor.getString(2);
+                candidates.add(new Candidate(
+                        ContentUris.withAppendedId(VIDEOS, cursor.getLong(3)),
+                        name, cursor.getLong(1), path == null ? "" : path));
+            }
         }
         return candidates;
     }
