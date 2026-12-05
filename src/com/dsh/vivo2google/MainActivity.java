@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     private static final int C_OK = 0xFF7BD88F;
     private static final int C_FAIL = 0xFFFF7B7B;
 
-    private static final String VERSION = "v7 / 1.06";
+    private static final String VERSION = "v8 / 1.07";
 
     private final List<MediaStoreHelper.Photo> queue = new ArrayList<>();
 
@@ -221,8 +221,12 @@ public class MainActivity extends Activity {
         emptyParams.gravity = Gravity.CENTER;
         listArea.addView(emptyView, emptyParams);
 
+        View barDivider = new View(this);
+        barDivider.setBackgroundColor(0xFF2A2A2E);
+        root.addView(barDivider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
         root.addView(buildBottomBar(), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         return root;
     }
 
@@ -296,23 +300,35 @@ public class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(0xFF0F0F11);
         bar.setGravity(Gravity.CENTER);
+        bar.setPadding(dp(8), 0, dp(8), 0);
 
-        bar.addView(navItem("转换", true, null), new LinearLayout.LayoutParams(0, dp(56), 1f));
-        bar.addView(navItem("日志", false, v -> showLog()), new LinearLayout.LayoutParams(0, dp(56), 1f));
-        bar.addView(navItem("说明", false, v -> showAbout()),
-                new LinearLayout.LayoutParams(0, dp(56), 1f));
+        // Cells are wrap_content and the group is centred, instead of each cell taking a
+        // third of the width: on a wide screen the evenly-stretched version reads as three
+        // unrelated labels with the middle one floating.
+        bar.addView(navItem("转换", true, null), cellParams());
+        bar.addView(navItem("日志", false, v -> showLog()), cellParams());
+        bar.addView(navItem("说明", false, v -> showAbout()), cellParams());
         return bar;
+    }
+
+    private LinearLayout.LayoutParams cellParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        params.leftMargin = dp(12);
+        params.rightMargin = dp(12);
+        return params;
     }
 
     private View navItem(String label, boolean active, View.OnClickListener click) {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(14), 0, dp(14), 0);
         View dot = new View(this);
         dot.setBackground(rounded(active ? C_ACCENT : Color.TRANSPARENT, dp(2), 0, 0));
-        item.addView(dot, new LinearLayout.LayoutParams(dp(16), dp(3)));
+        item.addView(dot, new LinearLayout.LayoutParams(dp(14), dp(3)));
         TextView text = text(label, 11, active ? C_TEXT : C_DIM, active);
-        text.setPadding(0, dp(6), 0, 0);
+        text.setPadding(0, dp(5), 0, 0);
         item.addView(text);
         if (click != null) {
             item.setOnClickListener(click);
