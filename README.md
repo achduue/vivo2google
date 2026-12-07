@@ -77,7 +77,7 @@ APK 在这台安卓手机上直接构建：`bash build.sh`。
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。
+GPL-3.0，见 [LICENSE](LICENSE)。
 
 <p align="center">
   <sub>微信赞赏码</sub><br>
